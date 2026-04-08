@@ -4,6 +4,24 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Método de Rotas — Venda Mais, Trabalhe Menos</title>
+
+<!-- Meta Pixel Code -->
+<script>
+!function(f,b,e,v,n,t,s)
+{if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+n.queue=[];t=b.createElement(e);t.async=!0;
+t.src=v;s=b.getElementsByTagName(e)[0];
+s.parentNode.insertBefore(t,s)}(window, document,'script',
+'https://connect.facebook.net/en_US/fbevents.js');
+fbq('init', '975350481523683');
+fbq('track', 'PageView');
+</script>
+<noscript><img height="1" width="1" style="display:none"
+src="https://www.facebook.com/tr?id=975350481523683&ev=PageView&noscript=1"
+/></noscript>
+<!-- End Meta Pixel Code -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -239,6 +257,46 @@ body::after {
   font-size: 12px;
   color: var(--faint);
   margin-top: 12px;
+}
+
+/* ─── BUTTON PROGRESS STATE ─────────────── */
+.btn.is-loading {
+  cursor: default;
+  pointer-events: none;
+  padding: 0;
+  overflow: hidden;
+  height: 52px;
+}
+.btn.is-loading .btn-label { display: none; }
+.btn-progress-wrap {
+  display: none;
+  position: absolute;
+  inset: 0;
+  align-items: center;
+  padding: 0 18px;
+  gap: 12px;
+}
+.btn.is-loading .btn-progress-wrap { display: flex; }
+.btn-progress-track {
+  flex: 1;
+  height: 6px;
+  background: rgba(255,255,255,0.2);
+  border-radius: 99px;
+  overflow: hidden;
+}
+.btn-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: #fff;
+  border-radius: 99px;
+  transition: width 0.12s linear;
+}
+.btn-progress-pct {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  min-width: 36px;
+  text-align: right;
 }
 
 /* ─── DESKTOP HERO LAYOUT ────────────────── */
@@ -506,7 +564,11 @@ body::after {
               <input type="tel" id="m-phone" placeholder="(00) 00000-0000" autocomplete="tel" required>
             </div>
             <button type="submit" class="btn" id="submitBtn">
-              Inscrever-se <span class="arrow">&#8594;</span>
+              <span class="btn-label">Inscrever-se <span class="arrow">&#8594;</span></span>
+              <div class="btn-progress-wrap">
+                <div class="btn-progress-track"><div class="btn-progress-fill" id="fillM"></div></div>
+                <span class="btn-progress-pct" id="pctM">0%</span>
+              </div>
             </button>
           </form>
           <p class="privacy">Sem spam. Seus dados ficam seguros.</p>
@@ -533,7 +595,11 @@ body::after {
             <input type="tel" id="d-phone" placeholder="(00) 00000-0000" autocomplete="tel" required>
           </div>
           <button type="submit" class="btn" id="submitBtnD">
-            Inscrever-se <span class="arrow">&#8594;</span>
+            <span class="btn-label">Inscrever-se <span class="arrow">&#8594;</span></span>
+            <div class="btn-progress-wrap">
+              <div class="btn-progress-track"><div class="btn-progress-fill" id="fillD"></div></div>
+              <span class="btn-progress-pct" id="pctD">0%</span>
+            </div>
           </button>
         </form>
         <p class="privacy">Sem spam. Seus dados ficam seguros.</p>
@@ -775,18 +841,67 @@ function getFormData(formId) {
   };
 }
 
-function setButtons(state) {
-  const states = {
-    loading: { text: 'Enviando...', css: 'opacity:0.7;cursor:wait;pointer-events:none;' },
-    success: { text: 'Inscrição confirmada ✓', css: 'background:#15803d;cursor:default;pointer-events:none;' },
-    error:   { text: 'Erro — tente novamente', css: 'background:#b91c1c;cursor:default;' },
-  };
-  const s = states[state];
+/* ── Progress: assintótica contínua ── */
+let _progressVal  = 0;
+let _progressRaf  = null;
+let _progressFill = null;
+let _progressPct  = null;
+
+function _tickProgress() {
+  // Approaches 90 asymptotically — never stalls, never reaches without signal
+  _progressVal += (90 - _progressVal) * 0.018;
+  const v = Math.min(Math.round(_progressVal), 89);
+  if (_progressFill) _progressFill.style.width = v + '%';
+  if (_progressPct)  _progressPct.textContent  = v + '%';
+  _progressRaf = requestAnimationFrame(_tickProgress);
+}
+
+function _finishProgress() {
+  cancelAnimationFrame(_progressRaf);
+  _progressRaf = null;
+  return new Promise(resolve => {
+    const start = performance.now();
+    const from  = _progressVal;
+    function step(now) {
+      const t   = Math.min((now - start) / 400, 1);
+      const val = Math.round(from + (100 - from) * (t < 0.5 ? 2*t*t : -1+(4-2*t)*t));
+      if (_progressFill) _progressFill.style.width = val + '%';
+      if (_progressPct)  _progressPct.textContent  = val + '%';
+      if (t < 1) requestAnimationFrame(step);
+      else resolve();
+    }
+    requestAnimationFrame(step);
+  });
+}
+
+function startProgressBtns(fillId, pctId) {
+  ['submitBtn','submitBtnD'].forEach(id => {
+    const b = document.getElementById(id);
+    if (b) b.classList.add('is-loading');
+  });
+  _progressVal  = 0;
+  _progressFill = document.getElementById(fillId);
+  _progressPct  = document.getElementById(pctId);
+  _tickProgress();
+}
+
+function resetButtons() {
+  cancelAnimationFrame(_progressRaf);
+  _progressRaf = null;
+  _progressVal = 0;
   ['submitBtn','submitBtnD'].forEach(id => {
     const b = document.getElementById(id);
     if (!b) return;
-    b.innerHTML = s.text;
-    b.style.cssText = s.css;
+    b.classList.remove('is-loading');
+    b.style.cssText = '';
+  });
+  ['fillM','fillD'].forEach(fid => {
+    const f = document.getElementById(fid);
+    if (f) { f.style.width = '0%'; f.style.background = ''; }
+  });
+  ['pctM','pctD'].forEach(pid => {
+    const p = document.getElementById(pid);
+    if (p) p.textContent = '0%';
   });
 }
 
@@ -795,33 +910,34 @@ async function handleSubmit(e) {
   const formId = e.target.id;
   const data   = getFormData(formId);
 
-  // Validate URL configured
   if (!SHEET_URL || SHEET_URL === 'COLE_SUA_URL_AQUI') {
     alert('Configure a URL do Google Apps Script na variável SHEET_URL.');
     return;
   }
 
-  setButtons('loading');
+  const fillId = formId === 'form' ? 'fillM' : 'fillD';
+  const pctId  = formId === 'form' ? 'pctM'  : 'pctD';
+
+  startProgressBtns(fillId, pctId);
 
   try {
     await fetch(SHEET_URL, {
       method: 'POST',
-      mode:   'no-cors',          // Apps Script não retorna CORS — usa no-cors
+      mode:   'no-cors',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...data, origem: window.location.href }),
     });
-    setButtons('success');
+
+    // Fetch done → track Lead + complete to 100% then redirect
+    if (typeof fbq === 'function') fbq('track', 'Lead');
+    await _finishProgress();
+    window.location.href = 'obrigado.html';
+
   } catch (err) {
     console.error(err);
-    setButtons('error');
-    setTimeout(() => {
-      ['submitBtn','submitBtnD'].forEach(id => {
-        const b = document.getElementById(id);
-        if (!b) return;
-        b.innerHTML = 'Inscrever-se <span class="arrow">&#8594;</span>';
-        b.style.cssText = '';
-      });
-    }, 3000);
+    if (_progressFill) _progressFill.style.background = '#ef4444';
+    if (_progressPct)  _progressPct.textContent = 'Erro';
+    setTimeout(resetButtons, 2500);
   }
 }
 
